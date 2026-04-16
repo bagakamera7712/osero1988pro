@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>管理者実験用QROS1.0</title>
+<style>
+body{background:black;color:#0f0;font-family:monospace;text-align:center;}
+canvas{background:#000;border:3px solid #0f0;touch-action:none;}
+</style>
+</head>
+<body>
+
+<h1 style="font-size:32px;">管理者実験用QROS1.0</h1>
+<canvas id="screen" width="400" height="500"></canvas>
+
+<script>
+let state="boot";
+let c=document.getElementById("screen");
+let ctx=c.getContext("2d");
+
+ctx.font="20px monospace";
+
+/* ===== 音 ===== */
+let audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+function tone(f,d=120){
+ let o=audioCtx.createOscillator();
+ let g=audioCtx.createGain();
+ o.type="square";
+ o.frequency.value=f;
+ o.connect(g); g.connect(audioCtx.destination);
+ o.start();
+ setTimeout(()=>o.stop(),d);
+}
+
+/* 🎵 8bit BGM */
+let bgm=[523,659,784,659,523,392];
+let bgmI=0;
+setInterval(()=>{
+ if(state=="othello"){
+  tone(bgm[bgmI%bgm.length],150);
+  bgmI++;
+ }
+},300);
+
+/* ===== セーブ ===== */
+function saveGame(){
+ localStorage.setItem("othello_save",JSON.stringify({
+  board:oboard,
+  turn:oturn
+ }));
+}
+
+function loadGame(){
+ let d=localStorage.getItem("othello_save");
+ if(d){
+  let data=JSON.parse(d);
+  oboard=data.board;
+  oturn=data.turn;
+  state="othello";
+ }
+}
+
+/* ===== 起動 ===== */
+setTimeout(()=>{
+ loadGame();
+ if(state!="othello") state="menu";
+},1000);
+
+/* ===== 入力 ===== */
+document.addEventListener("keydown",(e)=>{
+ if(e.key=="Enter" && state=="menu") startOthello();
+ if(e.key=="Escape") state="menu";
+});
+
+/* ===== タップ ===== */
+c.onclick=(e)=>{
+ let x=e.offsetX, y=e.offsetY;
+
+ /* EXIT */
+ if(y>460){
+  state="menu";
+  return;
+ }
+
+ if(state=="menu"){
+  startOthello();
+ }
+
+ if(state=="othello"){
+  let r=c.getBoundingClientRect();
+  let bx=Math.floor((e.clientY-r.top)/50);
+  let by=Math.floor((e.clientX-r.left)/50);
+
+  if(oval(bx,by,oturn)){
+   oplace(bx,by,oturn);
+   tone(600);
+   oturn=-1;
+
+   setTimeout(()=>{
+    oai();
+    oturn=1;
+    saveGame(); // ← 自動セーブ
+    checkGameEnd();
+   },200);
+  }
+ }
+};
+
+/* ===== メニュー ===== */
+function drawMenu(){
+ ctx.fillStyle="black";
+ ctx.fillRect(0,0,400,500);
+
+ ctx.fillStyle="#0f0";
+ ctx.font="28px monospace";
+ ctx.fillText("QROS1.0",130,150);
+
+ ctx.font="20px monospace";
+ ctx.fillText("タップで開始",130,250);
+ ctx.fillText("続きから再開あり",100,300);
+}
+
+/* ===== EXIT ===== */
+function drawExit(){
+ ctx.fillStyle="red";
+ ctx.fillRect(0,460,400,40);
+ ctx.fillStyle="white";
+ ctx.fillText("EXIT",170,485);
+}
+
+/* ===== オセロ ===== */
+let oboard, oturn=1;
+
+function startOthello(){
+ state="othello";
+ oboard=Array.from({length:8},()=>Array(8).fill(0));
+ oboard[3][3]=-1;oboard[3][4]=1;
+ oboard[4][3]=1;oboard[4][4]=-1;
+ oturn=1;
+}
+
+function oval(x,y,p){
+ if(oboard[x][y]!=0)return false;
+ let dx=[-1,-1,-1,0,0,1,1,1];
+ let dy=[-1,0,1,-1,1,-1,0,1];
+ for(let d=0;d<8;d++){
+  let nx=x+dx[d],ny=y+dy[d],f=false;
+  while(nx>=0&&ny>=0&&nx<8&&ny<8){
+   if(oboard[nx][ny]==-p)f=true;
+   else if(oboard[nx][ny]==p&&f)return true;
+   else break;
+   nx+=dx[d];ny+=dy[d];
+  }
+ }
+ return false;
+}
+
+function oplace(x,y,p){
+ oboard[x][y]=p;
+ let dx=[-1,-1,-1,0,0,1,1,1];
+ let dy=[-1,0,1,-1,1,-1,0,1];
+ for(let d=0;d<8;d++){
+  let nx=x+dx[d],ny=y+dy[d],path=[];
+  while(nx>=0&&ny>=0&&nx<8&&ny<8&&oboard[nx][ny]==-p){
+   path.push([nx,ny]);
+   nx+=dx[d];ny+=dy[d];
+  }
+  if(nx>=0&&ny>=0&&nx<8&&ny<8&&oboard[nx][ny]==p){
+   for(let [a,b] of path) oboard[a][b]=p;
+  }
+ }
+}
+
+function oai(){
+ for(let i=0;i<8;i++){
+  for(let j=0;j<8;j++){
+   if(oval(i,j,-1)){
+    oplace(i,j,-1);
+    tone(200);
+    return;
+   }
+  }
+ }
+}
+
+/* ===== 勝敗判定 ===== */
+let resultText="";
+
+function checkGameEnd(){
+ let hasMove=false;
+ for(let i=0;i<8;i++){
+  for(let j=0;j<8;j++){
+   if(oval(i,j,1)||oval(i,j,-1)) hasMove=true;
+  }
+ }
+
+ if(!hasMove){
+  let black=0, white=0;
+  for(let r of oboard){
+   for(let v of r){
+    if(v==1) black++;
+    if(v==-1) white++;
+   }
+  }
+
+  if(black>white) resultText="黒の勝ち";
+  else if(white>black) resultText="白の勝ち";
+  else resultText="引き分け";
+
+  state="result";
+ }
+}
+
+function drawResult(){
+ ctx.fillStyle="black";
+ ctx.fillRect(0,0,400,500);
+
+ ctx.fillStyle="#0f0";
+ ctx.font="28px monospace";
+ ctx.fillText("結果",160,150);
+
+ ctx.font="24px monospace";
+ ctx.fillText(resultText,120,250);
+
+ ctx.font="18px monospace";
+ ctx.fillText("タップで戻る",130,350);
+}
+
+/* ===== 描画 ===== */
+function drawOthello(){
+ ctx.fillStyle="#070";
+ ctx.fillRect(0,0,400,460);
+
+ for(let i=0;i<8;i++){
+  for(let j=0;j<8;j++){
+   ctx.strokeStyle="#0f0";
+   ctx.strokeRect(j*50,i*50,50,50);
+
+   if(oboard[i][j]==1){
+    ctx.fillStyle="black";
+    ctx.beginPath();
+    ctx.arc(j*50+25,i*50+25,20,0,6.28);
+    ctx.fill();
+   }
+   if(oboard[i][j]==-1){
+    ctx.fillStyle="white";
+    ctx.beginPath();
+    ctx.arc(j*50+25,i*50+25,20,0,6.28);
+    ctx.fill();
+   }
+  }
+ }
+
+ drawExit();
+}
+
+/* ===== CRT ===== */
+function crt(){
+ let f=Math.random()*0.08;
+ ctx.fillStyle="rgba(0,0,0,"+f+")";
+ ctx.fillRect(0,0,400,500);
+}
+
+/* ===== ループ ===== */
+function loop(){
+
+ if(state=="boot"){
+  ctx.fillStyle="black";
+  ctx.fillRect(0,0,400,500);
+  ctx.fillStyle="#0f0";
+  ctx.font="26px monospace";
+  ctx.fillText("起動中...",120,200);
+ }
+
+ if(state=="menu") drawMenu();
+ if(state=="othello") drawOthello();
+ if(state=="result") drawResult();
+
+ crt();
+
+ requestAnimationFrame(loop);
+}
+loop();
+
+</script>
+</body>
+</html>
